@@ -37,7 +37,8 @@ export async function POST(
   if (originFailure(req)) {
     return NextResponse.json({ error: "Request origin not allowed." }, { status: 403, headers });
   }
-  if (process.env.BOOKING_LOCAL_PROMMT_TEST !== "1") {
+  // Payment-return recovery asks the backend to re-read Prommt. The backend decides TEST or LIVE.
+  if (process.env.BOOKING_LOCAL_PROMMT_TEST !== "1" && process.env.BOOKING_PROMMT_LIVE !== "1") {
     return GET(req, context);
   }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import CaddySection from "./CaddySection";
 
 type Interval = { start: string; end: string };
 type Group = Interval & { id: string; label: string; total_limit: number };
@@ -103,9 +104,9 @@ export default function RoomingForm() {
   const groupLabel = (id: string) => form?.groups.find((group) => group.id === id)?.label ?? "";
   return (
     <main className="mx-auto min-h-screen max-w-3xl space-y-5 bg-white px-4 py-8 text-slate-900 sm:px-8">
-      <p className="font-medium text-slate-700">Test environment</p>
+
       <h1 className="text-3xl font-semibold">Pre-arrival rooming list</h1>
-      <p>Use sample guest names. Rosapenna assigns physical rooms.</p>
+      <p>Tell us who stays in each booked room. Rosapenna assigns the room numbers before you arrive.</p>
       {error && <p role="alert" className="rounded border border-red-700 p-3 text-red-800">{error}</p>}
       {!form && (invite ? (
         <button className={button} disabled={busy} onClick={() => void run(async () => {
@@ -117,11 +118,15 @@ export default function RoomingForm() {
       ) : <p>Open your rooming invitation to continue.</p>)}
       {form && <>
         <p>Booking {form.reference}. Stay from {form.start} to {form.end}.</p>
+        <CaddySection guestName={(id) => {
+          const person = occupants.find((item) => item.id === id);
+          return person?.first_name ? `${person.first_name} ${person.last_name}` : `Guest ${id.replace("guest-", "")}`;
+        }} />
         {form.last_submission && !result &&
-          <p>Previous test save at {new Date(form.last_submission.recorded_at).toLocaleString()}.</p>}
+          <p>Last saved at {new Date(form.last_submission.recorded_at).toLocaleString()}.</p>}
         {result ? (
           <section role="status" className="space-y-3 rounded border border-slate-400 p-4">
-            <h2 className="text-xl font-semibold">Rooming list saved in the test system</h2>
+            <h2 className="text-xl font-semibold">Rooming list saved</h2>
             <p>Submission {result.id}</p>
             <p>Saved at {new Date(result.recorded_at).toLocaleString()}.</p>
             <button className={button} disabled={busy} onClick={() => void run(async () => load(await request<Form>()))}>

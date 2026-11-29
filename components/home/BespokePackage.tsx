@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect, useCallback } from "react";
+import { roomDetails } from "@/lib/roomDetails";
 import {
   Calendar,
   Users,
@@ -1565,37 +1566,67 @@ export default function BespokePackage({ simulationMode = false }: { simulationM
                 <label className="block uppercase tracking-[0.2em] text-[11px] text-[#A88945] font-semibold mb-3">
                   Select Room Category
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div role="radiogroup" aria-label="Room category" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {sortedRoomOptions.map((option) => {
                     const isSelected = option.is_available && roomCategory === option.room_category;
+                    const details = roomDetails(option.room_category);
+                    const cheapest = Math.min(
+                      ...sortedRoomOptions.filter((o) => o.is_available).map((o) => Number(o.rate_per_night)),
+                    );
+                    const isBestValue = option.is_available && Number(option.rate_per_night) === cheapest;
                     return (
                       <button
                         key={option.room_category}
                         type="button"
+                        role="radio"
+                        aria-checked={isSelected}
                         disabled={!option.is_available}
                         onClick={() => setRoomCategory(option.room_category)}
-                        className={`p-4 border rounded-sm text-left transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+                        className={`group relative p-5 border rounded-md text-left transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF55] disabled:opacity-45 disabled:cursor-not-allowed ${
                           isSelected
-                            ? "border-[#D4AF55] bg-[#D4AF55]/10"
-                            : "border-white/10 bg-[#111] hover:border-white/30"
+                            ? "border-[#D4AF55] bg-gradient-to-br from-[#D4AF55]/15 to-transparent shadow-[0_0_0_1px_#D4AF55]"
+                            : "border-white/10 bg-[#111] hover:border-[#D4AF55]/50 hover:-translate-y-0.5"
                         }`}
                       >
-                        <div className="flex justify-between items-start mb-1 gap-2">
-                          <span className={`font-serif font-semibold text-base ${isSelected ? "text-[#D4AF55]" : "text-white"}`}>
-                            {option.category_name}
+                        {isBestValue && (
+                          <span className="absolute -top-2.5 left-4 px-2 py-0.5 rounded-full bg-[#D4AF55] text-black text-[10px] font-semibold uppercase tracking-wider">
+                            Best value
                           </span>
-                          <span className="text-right">
-                            <span className="block text-xs text-gray-400 font-mono">€{option.rate_per_night}/night</span>
-                            <span className="block text-[10px] text-gray-500">per night, before tax</span>
+                        )}
+                        <div className="flex justify-between items-start gap-3">
+                          <div>
+                            <span className={`block font-serif font-semibold text-lg leading-tight ${isSelected ? "text-[#D4AF55]" : "text-white"}`}>
+                              {option.category_name}
+                            </span>
+                            <span className="block mt-1 text-xs text-gray-400">{details.highlight}</span>
+                          </div>
+                          <span
+                            aria-hidden="true"
+                            className={`mt-1 h-5 w-5 shrink-0 rounded-full border-2 flex items-center justify-center ${
+                              isSelected ? "border-[#D4AF55] bg-[#D4AF55]" : "border-white/30"
+                            }`}
+                          >
+                            {isSelected && <span className="h-2 w-2 rounded-full bg-black" />}
                           </span>
                         </div>
-                        <div className="mt-2 pt-2 border-t border-white/5 flex items-center justify-between text-[11px]">
-                          <span className={option.is_available ? "text-emerald-400 font-medium" : "text-amber-400"}>
+                        <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] text-gray-300">
+                          <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10">{details.bed}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10">Up to {details.guests} guests</span>
+                          {option.breakfast_included && (
+                            <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10">Breakfast included</span>
+                          )}
+                        </div>
+                        <div className="mt-4 pt-3 border-t border-white/5 flex items-end justify-between">
+                          <span className={`text-[11px] font-medium ${option.is_available ? "text-emerald-400" : "text-amber-400"}`}>
                             {option.is_available ? "Available" : "Not available for these dates"}
                           </span>
-                          {option.breakfast_included && (
-                            <span className="text-gray-400 font-mono">Bed &amp; breakfast included</span>
-                          )}
+                          <span className="text-right">
+                            <span className="block text-lg font-semibold text-white">
+                              €{option.rate_per_night}
+                              <span className="text-xs font-normal text-gray-400"> / night</span>
+                            </span>
+                            <span className="block text-[11px] text-gray-500">€{option.subtotal} for your stay</span>
+                          </span>
                         </div>
                       </button>
                     );

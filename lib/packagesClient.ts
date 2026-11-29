@@ -178,6 +178,7 @@ export interface AvailableRoomCategoryOption {
   subtotal: string;
   breakfast_included: boolean;
   is_available: boolean;
+  rate_plan_code?: string;
 }
 
 export interface AvailableTeeSlotOption {

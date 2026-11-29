@@ -40,13 +40,6 @@ const steps = [
   { title: "Review", icon: Check },
 ];
 
-const ROOM_CATEGORIES = [
-  { id: "CLASSIC", name: "Classic Room", desc: "Comfortable and refined ensuite base", singleRate: { low: 200, high: 280 }, doubleRate: { low: 220, high: 300 } },
-  { id: "DELUXE", name: "Deluxe Room", desc: "Elegantly appointed with garden or bay views", singleRate: { low: 230, high: 310 }, doubleRate: { low: 250, high: 330 } },
-  { id: "BAYVIEW", name: "Bay View Junior Suite", desc: "Spacious luxury suites with panoramic ocean views", singleRate: { low: 280, high: 360 }, doubleRate: { low: 300, high: 380 } },
-  { id: "PENTHOUSE", name: "Penthouse Suite", desc: "Private terrace overlooking Sheephaven Bay", singleRate: { low: 400, high: 480 }, doubleRate: { low: 420, high: 500 } },
-];
-
 const GOLF_COURSES = [
   { id: "st-patricks", name: "St Patrick's Links", badge: "World Top 50 (Tom Doak)", courseId: 4, stdRate: 330, residentRate: 150 },
   { id: "sandy-hills", name: "Sandy Hills Links", badge: "Ireland's Top 50 (Pat Ruddy)", courseId: 3, stdRate: 220, residentRate: 90 },
@@ -152,7 +145,7 @@ export default function BespokePackage({ simulationMode = false }: { simulationM
   }
 
   // Step 2: Room Configuration
-  const [roomCategory, setRoomCategory] = useState("CLASSIC");
+  const [roomCategory, setRoomCategory] = useState("");
   const [roomBedType, setRoomBedType] = useState<"TWIN" | "DOUBLE" | "SINGLE">("TWIN");
   const [roomCount, setRoomCount] = useState(1);
 
@@ -532,6 +525,30 @@ export default function BespokePackage({ simulationMode = false }: { simulationM
   const totalBedCapacity = roomCount * bedCapacityPerRoom;
   const isOccupancySufficient = totalBedCapacity >= groupSize;
 
+  // Live room options from the search, cheapest first. Only OPERA-returned types appear here.
+  const sortedRoomOptions = useMemo(
+    () => [...(searchResults?.room_options ?? [])].sort(
+      (a, b) => Number(a.rate_per_night) - Number(b.rate_per_night),
+    ),
+    [searchResults],
+  );
+  const selectedRoomOption = sortedRoomOptions.find(
+    (option) => option.is_available && option.room_category === roomCategory,
+  );
+  const availableRoomCount = sortedRoomOptions.filter((option) => option.is_available).length;
+  const roomWarning = searchResults?.warnings.find((warning) => /room availability/i.test(warning));
+
+  // Keep the chosen room only while OPERA still lists it as available; otherwise pick the first available one.
+  useEffect(() => {
+    if (!searchResults) return;
+    const available = searchResults.room_options.filter((option) => option.is_available);
+    setRoomCategory((current) =>
+      available.some((option) => option.room_category === current)
+        ? current
+        : available[0]?.room_category ?? "",
+    );
+  }, [searchResults]);
+
   // Automatically adjust recommended room count when group size changes
   useEffect(() => {
     const recommendedRooms = Math.ceil(groupSize / bedCapacityPerRoom);
@@ -643,15 +660,9 @@ export default function BespokePackage({ simulationMode = false }: { simulationM
 
   // Pricing Calculation based on approved rules
   const pricing = useMemo(() => {
-    let season: "low" | "high" = "low";
-    if (arrivalDate) {
-      const month = Number(arrivalDate.split("-")[1]);
-      if (month >= 5 && month <= 9) season = "high";
-    }
-
-    const cat = ROOM_CATEGORIES.find((c) => c.id === roomCategory) || ROOM_CATEGORIES[0];
-    const roomRatePerNight = roomBedType === "SINGLE" ? cat.singleRate[season] : cat.doubleRate[season];
-    const roomCost = roomRatePerNight * nights * roomCount;
+    // Room cost comes from the live OPERA option. Its subtotal already covers all rooms and nights.
+    const roomCost = selectedRoomOption ? Number(selectedRoomOption.subtotal) : 0;
+    const roomPriceAvailable = Number.isFinite(roomCost) && Boolean(selectedRoomOption);
 
     // Golf costs per player
     const stPatRate = isGolfIrelandEligible ? 150 : 330;
@@ -671,20 +682,15 @@ export default function BespokePackage({ simulationMode = false }: { simulationM
     const balance = Math.round((total - deposit) * 100) / 100;
 
     return {
-      season,
-      roomRatePerNight,
       roomCost,
+      roomPriceAvailable,
       totalGolfCost,
       total,
       deposit,
       balance,
     };
   }, [
-    arrivalDate,
-    nights,
-    roomCategory,
-    roomBedType,
-    roomCount,
+    selectedRoomOption,
     groupSize,
     stPatricksRounds,
     sandyHillsRounds,
@@ -694,7 +700,7 @@ export default function BespokePackage({ simulationMode = false }: { simulationM
 
   // Live Quote Fetcher (Ticket N04)
   const fetchLiveQuote = useCallback(async () => {
-    if (!hasValidArrival || !departureDate) return;
+    if (!hasValidArrival || !departureDate || !roomCategory) return;
     setIsLoadingQuote(true);
     setQuoteError(null);
 
@@ -915,7 +921,7 @@ export default function BespokePackage({ simulationMode = false }: { simulationM
   const nextStep = () => {
     if (currentStep === 0 && !hasValidArrival) return;
     if (currentStep === 1 && !hasGuestDetails) return;
-    if (currentStep === 2 && !isOccupancySufficient) return;
+    if (currentStep === 2 && (!isOccupancySufficient || !selectedRoomOption)) return;
     if (currentStep === 3) {
       if (!canReviewGolf) return;
       setLiveQuote(null);
@@ -1543,15 +1549,14 @@ export default function BespokePackage({ simulationMode = false }: { simulationM
           {/* STEP 2: ROOMS & OCCUPANCY */}
           {currentStep === 2 && (
             <div className="space-y-6">
-              {/* Live Opera Inventory Status Banner */}
+              {/* Live room availability banner */}
               {isSearching ? (
                 <div className="p-3 bg-[#111] border border-[#D4AF55]/30 rounded-sm flex items-center gap-2 text-xs text-[#D4AF55]">
-                  <Loader2 size={14} className="animate-spin" /> Verifying live Opera Cloud room inventory &amp; buffers...
+                  <Loader2 size={14} className="animate-spin" /> Checking live room availability...
                 </div>
-              ) : searchResults ? (
-                <div className="p-3 bg-[#111] border border-white/10 rounded-sm flex items-center justify-between text-xs text-gray-300">
-                  <span>Opera Cloud Live Inventory: {searchResults.room_options.filter((r) => r.is_available).length} category options available</span>
-                  <span className="text-[11px] text-emerald-400 font-medium">Cap &amp; Buffers Enforced</span>
+              ) : searchResults && availableRoomCount > 0 ? (
+                <div className="p-3 bg-[#111] border border-white/10 rounded-sm text-xs text-gray-300">
+                  <span>{availableRoomCount} room type{availableRoomCount === 1 ? "" : "s"} available for your dates</span>
                 </div>
               ) : null}
 
@@ -1561,44 +1566,55 @@ export default function BespokePackage({ simulationMode = false }: { simulationM
                   Select Room Category
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {ROOM_CATEGORIES.map((cat) => {
-                    const liveOpt = searchResults?.room_options?.find(
-                      (r) => r.room_category.toUpperCase() === cat.id.toUpperCase()
-                    );
+                  {sortedRoomOptions.map((option) => {
+                    const isSelected = option.is_available && roomCategory === option.room_category;
                     return (
                       <button
-                        key={cat.id}
+                        key={option.room_category}
                         type="button"
-                        onClick={() => setRoomCategory(cat.id)}
-                        className={`p-4 border rounded-sm text-left transition-all ${
-                          roomCategory === cat.id
+                        disabled={!option.is_available}
+                        onClick={() => setRoomCategory(option.room_category)}
+                        className={`p-4 border rounded-sm text-left transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+                          isSelected
                             ? "border-[#D4AF55] bg-[#D4AF55]/10"
                             : "border-white/10 bg-[#111] hover:border-white/30"
                         }`}
                       >
-                        <div className="flex justify-between items-center mb-1">
-                          <span className={`font-serif font-semibold text-base ${roomCategory === cat.id ? "text-[#D4AF55]" : "text-white"}`}>
-                            {cat.name}
+                        <div className="flex justify-between items-start mb-1 gap-2">
+                          <span className={`font-serif font-semibold text-base ${isSelected ? "text-[#D4AF55]" : "text-white"}`}>
+                            {option.category_name}
                           </span>
-                          <span className="text-xs text-gray-400 font-mono">
-                            {liveOpt?.rate_per_night
-                              ? `€${liveOpt.rate_per_night}/night`
-                              : `from €${cat.doubleRate.low}/night`}
+                          <span className="text-right">
+                            <span className="block text-xs text-gray-400 font-mono">€{option.rate_per_night}/night</span>
+                            <span className="block text-[10px] text-gray-500">per night, before tax</span>
                           </span>
                         </div>
-                        <p className="text-xs text-gray-400">{cat.desc}</p>
-                        {liveOpt && (
-                          <div className="mt-2 pt-2 border-t border-white/5 flex items-center justify-between text-[11px]">
-                            <span className={liveOpt.is_available ? "text-emerald-400 font-medium" : "text-amber-400"}>
-                              {liveOpt.is_available ? `✓ ${liveOpt.available_rooms} rooms open in Opera` : "⚠️ Buffer held / Low stock"}
-                            </span>
-                            <span className="text-gray-400 font-mono">B&amp;B Included</span>
-                          </div>
-                        )}
+                        <div className="mt-2 pt-2 border-t border-white/5 flex items-center justify-between text-[11px]">
+                          <span className={option.is_available ? "text-emerald-400 font-medium" : "text-amber-400"}>
+                            {option.is_available ? "Available" : "Not available for these dates"}
+                          </span>
+                          {option.breakfast_included && (
+                            <span className="text-gray-400 font-mono">Bed &amp; breakfast included</span>
+                          )}
+                        </div>
                       </button>
                     );
                   })}
                 </div>
+                {searchResults && availableRoomCount === 0 && (
+                  <div className="mt-3 p-4 bg-amber-950/30 border border-amber-800/50 rounded-sm flex items-start gap-3 text-xs text-amber-300">
+                    <AlertTriangle size={16} className="text-amber-400 shrink-0 mt-0.5" />
+                    <span>
+                      {roomWarning ?? "No rooms are available for these dates. Please choose different dates or call Reservations on +353 (0)74 91 55301."}
+                    </span>
+                  </div>
+                )}
+                {searchError && !isSearching && !searchResults && (
+                  <div className="mt-3 p-4 bg-amber-950/30 border border-amber-800/50 rounded-sm flex items-start gap-3 text-xs text-amber-300">
+                    <AlertTriangle size={16} className="text-amber-400 shrink-0 mt-0.5" />
+                    <span>No rooms are available for these dates. Please choose different dates or call Reservations on +353 (0)74 91 55301.</span>
+                  </div>
+                )}
               </div>
 
               {/* Room Bed Arrangement & Room Count */}
@@ -2152,7 +2168,7 @@ export default function BespokePackage({ simulationMode = false }: { simulationM
                   <div className="flex justify-between"><span className="text-gray-400">Arrival:</span> <span className="text-white">{arrivalDate}</span></div>
                   <div className="flex justify-between"><span className="text-gray-400">Departure:</span> <span className="text-white">{departureDate} ({nights} nights)</span></div>
                   <div className="flex justify-between"><span className="text-gray-400">Party Size:</span> <span className="text-white">{groupSize} Guest(s)</span></div>
-                  <div className="flex justify-between"><span className="text-gray-400">Room(s):</span> <span className="text-white">{roomCount}x {roomCategory} ({roomBedType})</span></div>
+                  <div className="flex justify-between"><span className="text-gray-400">Room(s):</span> <span className="text-white">{roomCount}x {selectedRoomOption?.category_name ?? "Room type not selected"} ({roomBedType})</span></div>
                   <div className="flex justify-between"><span className="text-gray-400">Breakfast:</span> <span className="text-emerald-400">Full Irish Included Daily</span></div>
                 </div>
 
@@ -2217,7 +2233,9 @@ export default function BespokePackage({ simulationMode = false }: { simulationM
                 <div className="flex justify-between items-center text-sm">
                   <span className="text-gray-400">Accommodation Subtotal ({nights} nights, {roomCount} room(s)):</span>
                   <span className="text-white font-mono">
-                    €{liveQuote && liveQuote.status === "available" ? liveQuote.total_rooms_price : pricing.roomCost.toFixed(2)}
+                    {liveQuote && liveQuote.status === "available"
+                      ? `€${liveQuote.total_rooms_price}`
+                      : pricing.roomPriceAvailable ? `€${pricing.roomCost.toFixed(2)}` : "Room price unavailable"}
                   </span>
                 </div>
                 <div className="flex justify-between items-center text-sm">
@@ -2351,7 +2369,7 @@ export default function BespokePackage({ simulationMode = false }: { simulationM
                 disabled={
                   (currentStep === 0 && !hasValidArrival) ||
                   (currentStep === 1 && !hasGuestDetails) ||
-                  (currentStep === 2 && !isOccupancySufficient) ||
+                  (currentStep === 2 && (!isOccupancySufficient || !selectedRoomOption)) ||
                   (currentStep === 3 && !canReviewGolf)
                 }
                 className="w-full sm:w-auto px-8 py-3 bg-[#D4AF55] hover:bg-[#c9a04a] disabled:bg-white/10 disabled:text-gray-600 text-black font-bold uppercase tracking-wider text-xs rounded-sm transition-all flex items-center justify-center gap-2 cursor-pointer"

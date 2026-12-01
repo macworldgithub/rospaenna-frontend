@@ -1573,7 +1573,8 @@ export default function BespokePackage({ simulationMode = false }: { simulationM
                     const cheapest = Math.min(
                       ...sortedRoomOptions.filter((o) => o.is_available).map((o) => Number(o.rate_per_night)),
                     );
-                    const isBestValue = option.is_available && Number(option.rate_per_night) === cheapest;
+                    // Winter rooms come at EUR 0 (no price loaded in OPERA), so "Best value" means nothing there.
+                    const isBestValue = option.is_available && cheapest > 0 && Number(option.rate_per_night) === cheapest;
                     return (
                       <button
                         key={option.room_category}

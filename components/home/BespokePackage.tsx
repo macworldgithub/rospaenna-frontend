@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { roomDetails } from "@/lib/roomDetails";
 import {
   Calendar,
@@ -109,6 +109,19 @@ const describePaymentState = (record: PackagePaymentLinkResponse, simulation: bo
 
 export default function BespokePackage({ simulationMode = false }: { simulationMode?: boolean }) {
   const [currentStep, setCurrentStep] = useState(0);
+  const formTopRef = useRef<HTMLDivElement>(null);
+  const previousStepRef = useRef(currentStep);
+
+  useEffect(() => {
+    if (previousStepRef.current === currentStep) return;
+    previousStepRef.current = currentStep;
+
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    formTopRef.current?.scrollIntoView({
+      behavior: prefersReducedMotion ? "instant" : "smooth",
+      block: "start",
+    });
+  }, [currentStep]);
 
   // Step 0: Stay Dates
   const [arrivalDate, setArrivalDate] = useState("");
@@ -1247,7 +1260,10 @@ export default function BespokePackage({ simulationMode = false }: { simulationM
         </p>
 
         {/* Stepper Header */}
-        <div className="mt-8 border-b border-[#181818] pb-6 overflow-x-auto">
+        <div
+          ref={formTopRef}
+          className="mt-8 border-b border-[#181818] pb-6 overflow-x-auto scroll-mt-24"
+        >
           <div className="flex items-center justify-between min-w-[500px] gap-2">
             {steps.map((step, index) => {
               const Icon = step.icon;
